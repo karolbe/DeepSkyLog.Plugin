@@ -77,6 +77,32 @@ namespace DeepSkyLog.Plugin.Tests {
 
     public class CalculateFileChecksumTests {
 
+        /// <summary>Hands out at most a few bytes per Read, like a file still being written.</summary>
+        private sealed class TricklingStream : MemoryStream {
+            public TricklingStream(byte[] data) : base(data) { }
+            public override int Read(byte[] buffer, int offset, int count) => base.Read(buffer, offset, Math.Min(count, 777));
+            public override int Read(Span<byte> buffer) => base.Read(buffer.Slice(0, Math.Min(buffer.Length, 777)));
+        }
+
+        [Fact]
+        public void ShortReads_HashTheSameFirst50KbAsTheUploaders() {
+            var data = Enumerable.Range(0, 200 * 1024).Select(i => (byte)(i * 31)).ToArray();
+            var whole = UploadLogic.ChecksumOf(new MemoryStream(data));
+            var trickled = UploadLogic.ChecksumOf(new TricklingStream(data));
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            var expected = Convert.ToHexString(sha.ComputeHash(data, 0, 50 * 1024)).ToLowerInvariant();
+            Assert.Equal(expected, whole);
+            Assert.Equal(expected, trickled);
+        }
+
+        [Fact]
+        public void FileShorterThan50Kb_HashesAllOfIt() {
+            var data = Enumerable.Range(0, 3000).Select(i => (byte)i).ToArray();
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            Assert.Equal(Convert.ToHexString(sha.ComputeHash(data)).ToLowerInvariant(),
+                UploadLogic.ChecksumOf(new TricklingStream(data)));
+        }
+
         [Fact]
         public void MissingFile_ReturnsNull() {
             var result = UploadLogic.CalculateFileChecksum(@"C:\DoesNotExist\frame.fits");

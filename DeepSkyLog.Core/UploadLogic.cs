@@ -36,33 +36,38 @@ namespace DeepSkyLog.NINAPlugin {
             }
         }
 
+        /// <summary>The bytes hashed: the server and every uploader hash exactly this much.</summary>
+        public const int ChecksumBytes = 50 * 1024;
+
         /// <summary>SHA-256 of the first 50 KB, lower-case hex. Null when the file is missing or empty.</summary>
         public static string CalculateFileChecksum(string filePath) {
             try {
                 if (!File.Exists(filePath)) {
                     return null;
                 }
-
-                const int bufferSize = 50 * 1024; // 50KB
-                using (var fileStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read))
-                using (var sha256 = SHA256.Create()) {
-                    byte[] buffer = new byte[bufferSize];
-                    int bytesRead = fileStream.Read(buffer, 0, bufferSize);
-
-                    if (bytesRead == 0) {
-                        return null;
-                    }
-
-                    // If we read less than 50KB, resize the buffer to the actual bytes read.
-                    if (bytesRead < bufferSize) {
-                        Array.Resize(ref buffer, bytesRead);
-                    }
-
-                    byte[] hashBytes = sha256.ComputeHash(buffer);
-                    return Convert.ToHexString(hashBytes).ToLowerInvariant();
+                using (var fileStream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
+                    return ChecksumOf(fileStream);
                 }
             } catch {
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// SHA-256 of the stream's first 50 KB (or all of it when shorter), lower-case hex; null when
+        /// empty. A single Read may return fewer bytes than asked, for instance while NINA is still
+        /// writing the file, and hashing that short read gave a checksum no file upload could match,
+        /// so this reads until it has 50 KB or the stream ends.
+        /// </summary>
+        public static string ChecksumOf(Stream stream) {
+            byte[] buffer = new byte[ChecksumBytes];
+            int bytesRead = stream.ReadAtLeast(buffer, ChecksumBytes, throwOnEndOfStream: false);
+            if (bytesRead == 0) {
+                return null;
+            }
+            using (var sha256 = SHA256.Create()) {
+                byte[] hashBytes = sha256.ComputeHash(buffer, 0, bytesRead);
+                return Convert.ToHexString(hashBytes).ToLowerInvariant();
             }
         }
 
