@@ -104,6 +104,48 @@
                 </TextBlock>
             </StackPanel>
 
+            <!-- Target Scheduler projects -->
+            <StackPanel Margin="0,0,0,5"
+                        Orientation="Horizontal">
+                <TextBlock Width="150"
+                           HorizontalAlignment="Right"
+                           VerticalAlignment="Center"
+                           Text="Sync Target Scheduler">
+                    <TextBlock.ToolTip>
+                        Sends your Target Scheduler projects for the active NINA profile to
+                        DeepSkyLog: targets, mosaics and how many frames each filter has acquired
+                        and accepted against its goal. Target Scheduler's database is only read,
+                        never changed. Does nothing if Target Scheduler is not installed, and
+                        nothing is sent unless you are signed in.
+                    </TextBlock.ToolTip>
+                </TextBlock>
+                <CheckBox Width="50"
+                          Margin="10,0,0,0"
+                          VerticalAlignment="Center"
+                          IsChecked="{Binding TargetSchedulerSyncEnabled}" />
+            </StackPanel>
+
+            <StackPanel Margin="0,0,0,5"
+                        Orientation="Horizontal">
+                <TextBlock Width="150"
+                           HorizontalAlignment="Right"
+                           VerticalAlignment="Center"
+                           Text="Allow TS Changes">
+                    <TextBlock.ToolTip>
+                        Lets DeepSkyLog change Target Scheduler: sync goals and frame counts, and
+                        add panels to a mosaic. Every change is shown and confirmed in the DeepSkyLog
+                        web app first, then applied here within a minute. A copy of the Target
+                        Scheduler database is saved before each change (the last 3 are kept, next to
+                        schedulerdb.sqlite). Off by default.
+                    </TextBlock.ToolTip>
+                </TextBlock>
+                <CheckBox Width="50"
+                          Margin="10,0,0,0"
+                          VerticalAlignment="Center"
+                          IsChecked="{Binding TargetSchedulerWritesEnabled}"
+                          IsEnabled="{Binding TargetSchedulerSyncEnabled}" />
+            </StackPanel>
+
             <!-- Authentication Section -->
             <StackPanel Margin="0,0,0,10"
                         Orientation="Horizontal">

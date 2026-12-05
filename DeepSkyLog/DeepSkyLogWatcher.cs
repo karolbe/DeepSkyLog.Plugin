@@ -283,6 +283,32 @@ namespace DeepSkyLog.NINAPlugin {
             }
         }
 
+        /// <summary>
+        /// Raised when a good frame could not be delivered because of the server or the network
+        /// (not the sign-in, which has its own event), with a short reason. The subscriber decides
+        /// when an outage has lasted long enough to tell the user.
+        /// </summary>
+        public static event Action<string> UploadStalled;
+
+        internal const string NotDeepSkyLogReason = "the server address answers with a web page, not DeepSkyLog";
+
+        /// <summary>Frames waiting on this PC for the server, not counting parked rejections.</summary>
+        public static int CountPendingUploads() {
+            try {
+                return Directory.GetFiles(TempFolderPath, PendingPrefix + "*.json").Length;
+            } catch (Exception) {
+                return 0;
+            }
+        }
+
+        private static void RaiseUploadStalled(string reason) {
+            try {
+                UploadStalled?.Invoke(reason);
+            } catch (Exception ex) {
+                Logger.Debug($"DeepSkyLog upload-stalled notification failed: {ex.Message}");
+            }
+        }
+
         /// <summary>Shared with the telemetry uploader, whose 401s mean the same thing.</summary>
         internal static void RaiseSignInRequired(SignInProblem problem) {
             try {
@@ -320,12 +346,20 @@ namespace DeepSkyLog.NINAPlugin {
                 using var response = await client.SendAsync(request);
                 Logger.Debug($"Server response: {response.StatusCode}");
 
+                string responseContent = await response.Content.ReadAsStringAsync();
+
                 if (response.IsSuccessStatusCode) {
+                    // A 200 with an HTML page is not DeepSkyLog storing the frame: deleting the
+                    // local copy on it would lose the frame. Keep it and retry.
+                    if (!ServerReply.IsApiJson(response.Content.Headers.ContentType?.MediaType, responseContent)) {
+                        Logger.Error($"DeepSkyLog upload got a web page instead of a DeepSkyLog reply from {DeepSkyLogServer.BaseUrl}; "
+                                     + "check the server address. The frame is kept on this PC and will be sent again.");
+                        RaiseUploadStalled(NotDeepSkyLogReason);
+                        return UploadResult.Transient;
+                    }
                     RaiseUploadOutcome(null);
                     return UploadResult.Success;
                 }
-
-                string responseContent = await response.Content.ReadAsStringAsync();
                 UploadResult result = Classify(response.StatusCode);
 
                 if (result == UploadResult.Rejected) {
@@ -339,13 +373,17 @@ namespace DeepSkyLog.NINAPlugin {
                                  + "Frames are being kept locally and will upload once this clears — sign in again if it persists.");
                     if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized) {
                         RaiseSignInRequired(SignInProblem.TokenRejected);
+                    } else {
+                        RaiseUploadStalled($"the server has no upload address here ({(int)response.StatusCode})");
                     }
                 } else {
                     Logger.Warning($"DeepSkyLog upload failed, will retry ({(int)response.StatusCode} {response.StatusCode}): {DescribeError(responseContent)}");
+                    RaiseUploadStalled($"the server answered {(int)response.StatusCode}");
                 }
                 return result;
             } catch (Exception ex) {
                 Logger.Warning($"Error posting data, will retry: {ex.Message}");
+                RaiseUploadStalled(ex is TaskCanceledException ? "the server did not answer in time" : "it can't be reached");
             }
             return UploadResult.Transient;
         }

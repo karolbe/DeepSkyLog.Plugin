@@ -29,6 +29,7 @@ namespace DeepSkyLog.NINAPlugin {
         private readonly AuthenticationService _authService;
         private readonly TelemetryCollector _telemetryCollector;
         private readonly TelemetryUploader _telemetryUploader;
+        private readonly TargetSchedulerSync _targetSchedulerSync;
         private bool _isAuthenticating;
         private string _authStatusMessage;
         private string _authenticatedUsername;
@@ -50,6 +51,12 @@ namespace DeepSkyLog.NINAPlugin {
         private const string SubscriptionKey = "upload-subscription";
         private const string TelemetryRejectedKey = "telemetry-rejected";
         private const string SignInKey = "sign-in";
+        private const string ServerUnreachableKey = "server-unreachable";
+
+        // A server restart or a short network drop costs a frame or two a retry, which is not
+        // worth a bubble. Frames failing for longer than this are, as nothing reaches DeepSkyLog.
+        private readonly OutageTracker _uploadOutage = new(TimeSpan.FromMinutes(5));
+        private volatile bool _outageAnnounced;
 
         private const string LoadFailedMessage =
             "Couldn't load locations and equipment from DeepSkyLog — keeping your saved selection. Press Refresh to try again.";
@@ -84,6 +91,7 @@ namespace DeepSkyLog.NINAPlugin {
             DeepSkyLogWatcher.UploadRejected += OnUploadRejected;
             DeepSkyLogWatcher.UploadSucceeded += OnUploadSucceeded;
             DeepSkyLogWatcher.SignInRequired += OnSignInRequired;
+            DeepSkyLogWatcher.UploadStalled += OnUploadStalled;
 
             // Live session telemetry. Wrapped because a failure to attach to a mediator must not
             // take down the plugin — frame uploads are the primary job and have to keep working.
@@ -98,6 +106,15 @@ namespace DeepSkyLog.NINAPlugin {
                 // Log the whole exception: a bare Message here hid a NullReferenceException with no
                 // indication of where it came from.
                 Logger.Error("DeepSkyLog live telemetry unavailable", ex);
+            }
+
+            // Target Scheduler projects and progress. Wrapped for the same reason as telemetry;
+            // without Target Scheduler installed it never does anything.
+            try {
+                _targetSchedulerSync = new TargetSchedulerSync(profileService, cameraMediator);
+                _targetSchedulerSync.Start();
+            } catch (Exception ex) {
+                Logger.Error("DeepSkyLog Target Scheduler sync unavailable", ex);
             }
 
             // Initialize authentication service
@@ -270,6 +287,9 @@ namespace DeepSkyLog.NINAPlugin {
 
             // Validate token and load data after successful authentication
             Task.Run(ValidateAndLoadDataAsync);
+
+            // The new account should get the Target Scheduler projects now, not at the next tick.
+            _targetSchedulerSync?.RequestSync();
         }
 
         private void OnAuthenticationFailed(string error) {
@@ -324,6 +344,37 @@ namespace DeepSkyLog.NINAPlugin {
         }
 
         /// <summary>
+        /// Whether Target Scheduler's projects, mosaics and progress are sent to DeepSkyLog. On by
+        /// default; it only ever reads Target Scheduler's database, and does nothing without it.
+        /// </summary>
+        public bool TargetSchedulerSyncEnabled {
+            get => Settings.Default.TargetSchedulerSyncEnabled;
+            set {
+                Settings.Default.TargetSchedulerSyncEnabled = value;
+                Settings.Default.Save();
+                RaisePropertyChanged();
+                if (value) {
+                    _targetSchedulerSync?.RequestSync();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Whether DeepSkyLog may change Target Scheduler: sync goals and counts, add mosaic panels.
+        /// Off by default, and every change is confirmed in the web app first.
+        /// </summary>
+        public bool TargetSchedulerWritesEnabled {
+            get => Settings.Default.TargetSchedulerWritesEnabled;
+            set {
+                Settings.Default.TargetSchedulerWritesEnabled = value;
+                Settings.Default.Save();
+                RaisePropertyChanged();
+                // The web app learns of the switch from the next snapshot, so send one now.
+                _targetSchedulerSync?.RequestSync();
+            }
+        }
+
+        /// <summary>
         /// Clamped to the same 5–300s range the uploader enforces, so a typo in the options box
         /// cannot turn the plugin into a request flood or silence it for an hour.
         /// </summary>
@@ -358,9 +409,11 @@ namespace DeepSkyLog.NINAPlugin {
             DeepSkyLogWatcher.UploadRejected -= OnUploadRejected;
             DeepSkyLogWatcher.UploadSucceeded -= OnUploadSucceeded;
             DeepSkyLogWatcher.SignInRequired -= OnSignInRequired;
+            DeepSkyLogWatcher.UploadStalled -= OnUploadStalled;
             TelemetryUploader.ServerRejected -= OnServerRejected;
             _telemetryUploader?.Dispose();
             _telemetryCollector?.Dispose();
+            _targetSchedulerSync?.Dispose();
             return base.Teardown();
         }
 
@@ -541,6 +594,24 @@ namespace DeepSkyLog.NINAPlugin {
             Task.Run(ValidateAndLoadDataAsync);
         }
 
+        /// <summary>
+        /// Frames are not getting through to the server. They are safe on disk for 14 days, so
+        /// this is a warning, not an error, and only once the outage has lasted a few minutes;
+        /// the user may want to check the connection or the server address before the night ends.
+        /// </summary>
+        private void OnUploadStalled(string reason) {
+            if (!_uploadOutage.Failed()) return;
+            if (!_notifications.ShouldNotify(ServerUnreachableKey)) return;
+
+            _outageAnnounced = true;
+            int waiting = DeepSkyLogWatcher.CountPendingUploads();
+            string frames = waiting == 1 ? "1 frame is" : $"{waiting} frames are";
+            string message = $"DeepSkyLog can't deliver frames: {reason}. {frames} kept on this PC and will "
+                             + "upload once DeepSkyLog is reachable again. Frames older than 14 days are dropped.";
+            Logger.Warning($"DeepSkyLog: {message}");
+            ShowNotification(message, error: false);
+        }
+
         private void Notify(string key, string message, bool error) {
             if (_notifications.ShouldNotify(key)) {
                 ShowNotification(message, error);
@@ -578,6 +649,15 @@ namespace DeepSkyLog.NINAPlugin {
         /// warning comes down and the notifications re-arm for the next time something breaks.
         /// </summary>
         private void OnUploadSucceeded() {
+            _uploadOutage.Succeeded();
+            _notifications.Reset(ServerUnreachableKey);
+            if (_outageAnnounced) {
+                _outageAnnounced = false;
+                const string back = "DeepSkyLog is reachable again; the frames kept on this PC are uploading.";
+                Logger.Info($"DeepSkyLog: {back}");
+                Application.Current?.Dispatcher?.Invoke(
+                    () => NINA.Core.Utility.Notification.Notification.ShowInformation(back));
+            }
             _notifications.Reset(UploadRejectedKey);
             _notifications.Reset(SubscriptionKey);
             _notifications.Reset(SignInKey);

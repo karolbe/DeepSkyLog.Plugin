@@ -32,6 +32,12 @@
     <Setting Name="DeepSkyLogTelemetryIntervalSeconds" Type="System.Int32" Scope="User">
       <Value Profile="(Default)">10</Value>
     </Setting>
+    <Setting Name="TargetSchedulerSyncEnabled" Type="System.Boolean" Scope="User">
+      <Value Profile="(Default)">True</Value>
+    </Setting>
+    <Setting Name="TargetSchedulerWritesEnabled" Type="System.Boolean" Scope="User">
+      <Value Profile="(Default)">False</Value>
+    </Setting>
     <Setting Name="SelectionOwner" Type="System.String" Scope="User">
       <Value Profile="(Default)" />
     </Setting>

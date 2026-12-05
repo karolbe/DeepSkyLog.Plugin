@@ -145,6 +145,30 @@ namespace DeepSkyLog.NINAPlugin.Properties {
 
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("True")]
+        public bool TargetSchedulerSyncEnabled {
+            get {
+                return ((bool)(this["TargetSchedulerSyncEnabled"]));
+            }
+            set {
+                this["TargetSchedulerSyncEnabled"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool TargetSchedulerWritesEnabled {
+            get {
+                return ((bool)(this["TargetSchedulerWritesEnabled"]));
+            }
+            set {
+                this["TargetSchedulerWritesEnabled"] = value;
+            }
+        }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
         [global::System.Configuration.DefaultSettingValueAttribute("")]
         public string SelectionOwner {
             get {
