@@ -8,7 +8,8 @@ namespace DeepSkyLog.NINAPlugin {
     /// <para>A 200 is not proof: a server without the endpoint (an older DeepSkyLog, the wrong
     /// address), a captive portal or a proxy error page all answer with an HTML page and 200.
     /// Taking that as delivered deletes the frame kept for retry, so a reply only counts when it
-    /// is JSON.</para>
+    /// is JSON. A reply with neither a body nor a content type (a 204, or an empty 200) is no
+    /// web page either, so it counts as the API's answer.</para>
     /// </summary>
     public static class ServerReply {
 
@@ -17,7 +18,7 @@ namespace DeepSkyLog.NINAPlugin {
                 return mediaType.IndexOf("json", StringComparison.OrdinalIgnoreCase) >= 0;
             }
             string trimmed = body?.TrimStart();
-            return !string.IsNullOrEmpty(trimmed) && (trimmed[0] == '{' || trimmed[0] == '[');
+            return string.IsNullOrEmpty(trimmed) || trimmed[0] == '{' || trimmed[0] == '[';
         }
     }
 

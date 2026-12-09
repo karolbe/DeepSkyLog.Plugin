@@ -4,8 +4,10 @@ using NINA.Equipment.Interfaces.Mediator;
 using NINA.Profile.Interfaces;
 using Newtonsoft.Json;
 using System;
+using System.Collections.Generic;
 using System.Data.SQLite;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
@@ -76,6 +78,11 @@ namespace DeepSkyLog.NINAPlugin {
         private Timer commandTimer;
         private int disposed;
         private readonly SemaphoreSlim commandGate = new(1, 1);
+
+        // Changes already backed up for: one whose result fails to reach DeepSkyLog is fetched
+        // again every minute, and a backup on each fetch would soon prune the copy taken before
+        // it was applied. Only touched under commandGate.
+        private readonly HashSet<long> backedUpCommandIds = new();
 
         // What the last successful upload was, so an unchanged database is not read or sent again.
         private DateTime lastReadFileTimeUtc;
@@ -314,7 +321,14 @@ namespace DeepSkyLog.NINAPlugin {
                 TsCommandList pending = await FetchCommandsAsync(profileId, token);
                 if (pending == null || pending.Commands.Count == 0) return;
 
-                BackupDatabase();
+                // Back up only for changes not seen before; the ids still queued are all that
+                // needs remembering, since a change that has left the queue does not come back.
+                var pendingIds = new HashSet<long>(pending.Commands.Select(c => c.Id));
+                if (!pendingIds.IsSubsetOf(backedUpCommandIds)) {
+                    BackupDatabase();
+                }
+                backedUpCommandIds.Clear();
+                backedUpCommandIds.UnionWith(pendingIds);
 
                 int applied = 0;
                 foreach (TsCommand command in pending.Commands) {

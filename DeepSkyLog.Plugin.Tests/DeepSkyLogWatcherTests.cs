@@ -104,6 +104,20 @@ namespace DeepSkyLog.Plugin.Tests {
         }
 
         [Fact]
+        public void StillBeingWritten_ShortPrefixIsNotHashed() {
+            // Less than 50 KB flushed: no complete file hashes to that prefix, so the caller falls back.
+            var data = Enumerable.Range(0, 20 * 1024).Select(i => (byte)i).ToArray();
+            Assert.Null(UploadLogic.ChecksumOf(new TricklingStream(data), requireFull: true));
+        }
+
+        [Fact]
+        public void StillBeingWritten_Full50KbIsHashed() {
+            var data = Enumerable.Range(0, 80 * 1024).Select(i => (byte)(i * 7)).ToArray();
+            Assert.Equal(UploadLogic.ChecksumOf(new MemoryStream(data)),
+                UploadLogic.ChecksumOf(new TricklingStream(data), requireFull: true));
+        }
+
+        [Fact]
         public void MissingFile_ReturnsNull() {
             var result = UploadLogic.CalculateFileChecksum(@"C:\DoesNotExist\frame.fits");
             Assert.Null(result);

@@ -77,6 +77,19 @@ namespace DeepSkyLog.Plugin.Tests {
         }
 
         [Fact]
+        public void ApplyingTheSameStateChangeAgainSucceeds() {
+            // Its result never reached DeepSkyLog, so it comes again with the now-stale expected state.
+            var command = Command(TsCommand.SetProjectState,
+                new SetProjectStatePayload { ProjectId = "proj-veil", State = "CLOSED", ExpectedState = "ACTIVE" });
+            Assert.True(TargetSchedulerWriter.Apply(db, command).Success);
+
+            var again = TargetSchedulerWriter.Apply(db, command);
+
+            Assert.True(again.Success, again.Message);
+            Assert.Equal(3L, Scalar("SELECT state FROM project WHERE Id = 10"));
+        }
+
+        [Fact]
         public void CannotChangeAnotherProfilesProjectState() {
             var result = TargetSchedulerWriter.Apply(db, Command(TsCommand.SetProjectState,
                 new SetProjectStatePayload { ProjectId = "proj-other", State = "CLOSED" }));
@@ -125,6 +138,23 @@ namespace DeepSkyLog.Plugin.Tests {
             Assert.False(result.Success);
             Assert.Contains("acquired is now 12", result.Message);
             Assert.Equal(30L, Scalar("SELECT desired FROM exposureplan WHERE Id = 1001")); // rolled back
+        }
+
+        [Fact]
+        public void ApplyingTheSameCountsAgainSucceeds() {
+            var command = Command(TsCommand.SetPlanCounts, new SetPlanCountsPayload {
+                Plans = {
+                    new PlanCountUpdate { PlanId = "ep-p1-ha", Desired = 60, ExpectedDesired = 40 },
+                    new PlanCountUpdate { PlanId = "ep-p1-o3", Accepted = 9, ExpectedAccepted = 5 }
+                }
+            });
+            Assert.True(TargetSchedulerWriter.Apply(db, command).Success);
+
+            var again = TargetSchedulerWriter.Apply(db, command);
+
+            Assert.True(again.Success, again.Message);
+            Assert.Equal(60L, Scalar("SELECT desired FROM exposureplan WHERE Id = 1000"));
+            Assert.Equal(9L, Scalar("SELECT accepted FROM exposureplan WHERE Id = 1001"));
         }
 
         [Fact]

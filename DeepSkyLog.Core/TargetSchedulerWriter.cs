@@ -266,14 +266,21 @@ namespace DeepSkyLog.NINAPlugin {
                     return TsWriteResult.Fail($"Exposure plan {update.PlanId} no longer exists in Target Scheduler");
                 }
 
-                if (update.ExpectedDesired.HasValue && update.ExpectedDesired != desired) {
-                    conflicts.Add($"{label}: desired is now {desired}, was {update.ExpectedDesired}");
-                }
-                if (update.ExpectedAcquired.HasValue && update.ExpectedAcquired != acquired) {
-                    conflicts.Add($"{label}: acquired is now {acquired}, was {update.ExpectedAcquired}");
-                }
-                if (update.ExpectedAccepted.HasValue && update.ExpectedAccepted != accepted) {
-                    conflicts.Add($"{label}: accepted is now {accepted}, was {update.ExpectedAccepted}");
+                // Already holding the new values: this change was applied before (its result never
+                // reached DeepSkyLog, so it came again) and the expected values are naturally stale.
+                bool alreadyApplied = (update.Desired ?? desired) == desired
+                                      && (update.Acquired ?? acquired) == acquired
+                                      && (update.Accepted ?? accepted) == accepted;
+                if (!alreadyApplied) {
+                    if (update.ExpectedDesired.HasValue && update.ExpectedDesired != desired) {
+                        conflicts.Add($"{label}: desired is now {desired}, was {update.ExpectedDesired}");
+                    }
+                    if (update.ExpectedAcquired.HasValue && update.ExpectedAcquired != acquired) {
+                        conflicts.Add($"{label}: acquired is now {acquired}, was {update.ExpectedAcquired}");
+                    }
+                    if (update.ExpectedAccepted.HasValue && update.ExpectedAccepted != accepted) {
+                        conflicts.Add($"{label}: accepted is now {accepted}, was {update.ExpectedAccepted}");
+                    }
                 }
 
                 using DbCommand write = Command(connection, tx, @"
@@ -326,15 +333,17 @@ namespace DeepSkyLog.NINAPlugin {
                 return TsWriteResult.Fail($"Project {payload.ProjectId} no longer exists in Target Scheduler");
             }
             string currentName = current >= 0 && current < ProjectStates.Length ? ProjectStates[current] : current.ToString(CultureInfo.InvariantCulture);
+            // Checked before the expected state: a change applied earlier whose result never reached
+            // DeepSkyLog comes again, and by then the expected state is naturally stale.
+            if (current == state) {
+                tx.Rollback();
+                return TsWriteResult.Ok($"{name} is already {currentName}");
+            }
             if (!string.IsNullOrEmpty(payload.ExpectedState)
                 && !string.Equals(payload.ExpectedState, currentName, StringComparison.OrdinalIgnoreCase)) {
                 tx.Rollback();
                 return TsWriteResult.Fail($"Target Scheduler changed since this was reviewed, nothing was applied: "
                                           + $"{name} is now {currentName}, was {payload.ExpectedState}");
-            }
-            if (current == state) {
-                tx.Rollback();
-                return TsWriteResult.Ok($"{name} is already {currentName}");
             }
 
             // Like Target Scheduler itself: activating stamps the active date, leaving Active the inactive date.

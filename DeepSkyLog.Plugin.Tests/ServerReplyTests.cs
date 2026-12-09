@@ -21,7 +21,14 @@ namespace DeepSkyLog.Plugin.Tests {
         public void WithoutAContentTypeTheBodyDecides() {
             Assert.True(ServerReply.IsApiJson(null, "  {\"commands\":[]}"));
             Assert.False(ServerReply.IsApiJson(null, "<html>"));
-            Assert.False(ServerReply.IsApiJson(null, ""));
+        }
+
+        [Fact]
+        public void AnEmptyReplyWithoutAContentTypeCounts() {
+            // 204 No Content, or a 200 with no body: stored, and not a web page.
+            Assert.True(ServerReply.IsApiJson(null, ""));
+            Assert.True(ServerReply.IsApiJson(null, null));
+            Assert.False(ServerReply.IsApiJson("text/html", ""));
         }
 
         [Fact]
