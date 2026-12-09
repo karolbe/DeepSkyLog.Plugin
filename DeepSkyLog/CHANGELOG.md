@@ -1,6 +1,29 @@
 # DeepSkyLog NINA Plugin - Changelog
 
-## 1.0.5.0
+## 1.1.0.0
+
+### Added
+- Target Scheduler projects sync to DeepSkyLog. With "Sync Target Scheduler" on, the plugin sends
+  the active NINA profile's projects, targets and mosaics, and how many frames each filter has
+  acquired and accepted against its goal. It only resends when something changed. It reads
+  Target Scheduler's database and does nothing if Target Scheduler is not installed.
+- DeepSkyLog can change Target Scheduler, if you allow it with "Allow TS Changes" (off by
+  default). It can set goals and frame counts, close or reactivate projects, add panels to a
+  mosaic and create new projects. Every change is confirmed in the DeepSkyLog web app first, then
+  applied within a minute, and a NINA notification says what changed. A change is refused if
+  Target Scheduler moved on since you reviewed it, for example a frame came in. A copy of the
+  Target Scheduler database is saved before changes are applied, and the last 3 copies are kept
+  next to schedulerdb.sqlite.
+- A notification warns when frames have not reached DeepSkyLog for more than 5 minutes. It says
+  why and how many frames are kept on this PC.
+
+### Fixed
+- A frame is no longer lost when the server address answers with a web page instead of
+  DeepSkyLog, for example the wrong address, a captive portal or a proxy error page. The frame
+  is kept on this PC and sent again later.
+- The frame checksum now always covers the first 50 KB, as the server's does, even when NINA is
+  still writing the file. A frame with less than 50 KB on disk uses the fallback key instead of a
+  checksum that no complete file would match.
 
 ### Added
 - Live telemetry reports what Target Scheduler is doing: the project and target being imaged, or
